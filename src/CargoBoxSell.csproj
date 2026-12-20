@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <Version>0.6.0</Version>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <DebugType>embedded</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <BepInExDir>$(GameDir)\BepInEx</BepInExDir>
+  </PropertyGroup>
+  <Target Name="CheckGame" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(BepInExDir)\interop\Assembly-CSharp.dll')" Text="Set GameDir to the Moon Sweepers directory after launching once with BepInEx and ModEngine." />
+    <Error Condition="!Exists('$(BepInExDir)\plugins\MoonFramework.dll')" Text="Install MoonFramework.dll under BepInEx/plugins first." />
+  </Target>
+  <ItemGroup>
+    <Reference Include="$(BepInExDir)\core\BepInEx.Core.dll;$(BepInExDir)\core\BepInEx.Unity.IL2CPP.dll;$(BepInExDir)\core\0Harmony.dll;$(BepInExDir)\core\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(BepInExDir)\interop\Assembly-CSharp.dll;$(BepInExDir)\interop\Il2Cppmscorlib.dll;$(BepInExDir)\interop\UnityEngine.CoreModule.dll;$(BepInExDir)\interop\Unity.InputSystem.dll" Private="false" />
+    <Reference Include="$(BepInExDir)\plugins\MoonFramework.dll" Private="false" />
+  </ItemGroup>
+</Project>

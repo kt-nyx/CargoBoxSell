@@ -19,35 +19,40 @@ You can modify the config to change these binds or tap (rather than hold) to sel
 
 ## Installation
 
-1. Download and extract the mod.
-2. Copy the contents into your Moon Sweepers installation folder, alongside **MoonSweepers.exe**.
-3. Launch the game normally.
+For Moon Sweepers 1.1.1 on Windows. Close the game before installing.
 
-To find your installation folder, right-click Moon Sweepers in Steam and select **Manage → Browse local files**.
+**Upgrading from 0.5.1 or earlier?** Remove `scripts\CargoBoxSell.asi`. Leave `scripts\CargoBoxSell.ini` in place for the first launch. If you still have the old Cargo Box Sell loader, replace it with BepInEx's `winhttp.dll`. Keep an existing working BepInEx installation.
 
-There are **no separate dependencies** for this mod. Ultimate ASI Loader is included in the zip, and MinHook is compiled into the mod itself.
+1. Install [BepInEx 6 build 791 for Unity IL2CPP, Windows x64](https://builds.bepinex.dev/projects/bepinex_be/791/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.791%2Bb782da4.zip), [Moon Sweepers BepInEx Patcher 1.0.2](https://www.nexusmods.com/moonsweepers/mods/9) and [MoonFramework 1.0.5.2](https://www.nexusmods.com/moonsweepers/mods/41) if you don't already have them.
+2. Extract the Cargo Box Sell ZIP into your Moon Sweepers game folder, alongside **MoonSweepers.exe**. The plugin goes in `BepInEx\plugins\CargoBoxSell\`.
+3. Launch the game. The first startup can take longer while the patcher prepares the game files.
+
+To find your game folder in Steam, right-click Moon Sweepers and select **Manage → Browse local files**.
+
+Selling is available in single-player and to the co-op host. Follow MoonFramework's installation instructions for everyone in the crew.
 
 ## Configuration
 
-Settings can be changed in **scripts\CargoBoxSell.ini**.
+After the first launch, edit `BepInEx\config\ktnyx.CargoBoxSell.cfg` with the game closed. The mod imports your old INI settings once when it creates this file.
 
-```text
-Keyboard= [Key used to sell. Default is blank, meaning the mod will use your interact key, E by default]
-Gamepad= [Button used to sell. Default is blank, meaning the mod will use your interact button, (△)/(Y)/(X) by default]
-HoldSeconds= [How long the key/button must be held to sell, in seconds. Default is 1]
+```ini
+[Controls]
+Keyboard =
+Gamepad =
+HoldSeconds = 1
 ```
 
-Available bindings are listed next to their respective settings in the config file.
-
-- Setting HoldSeconds to 0 allows you to **sell with a single press.**
-- Setting either Keyboard or Gamepad to Off **disables selling** for keyboard/gamepad entirely.
-- If you set HoldSeconds to 0 and leave Keyboard/Gamepad blank, **selling will completely replace the normal Take action**.
+- Leave **Keyboard** or **Gamepad** blank to follow Interact on that device. Set a separate key or button to keep normal pickup on Interact. The config lists the available controls.
+- Set either control to `Off` to disable selling on that device.
+- **HoldSeconds** sets the hold time for both devices. Set it to `0` to sell with a single press.
+- With `HoldSeconds = 0` and a blank binding, **selling replaces Take** on that device.
 
 ## [GitHub](https://github.com/kt-nyx/CargoBoxSell)
 
-Released under GNU GPL v3.0.
+Released under GNU GPL v3.0 or later.
 
 ## Credits
 
-- [Ultimate ASI Loader 10.1.4](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/tag/v10.1.4) by ThirteenAG is included in the release zip
-- [MinHook 1.3.4](https://github.com/TsudaKageyu/minhook/tree/v1.3.4) by Tsuda Kageyu is compiled into the mod
+- [BepInEx](https://github.com/BepInEx/BepInEx) and [HarmonyX](https://github.com/BepInEx/HarmonyX)
+- [Moon Sweepers BepInEx Patcher](https://www.nexusmods.com/moonsweepers/mods/9) by boverson777
+- [MoonFramework](https://www.nexusmods.com/moonsweepers/mods/41) by tylerun

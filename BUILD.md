@@ -1,26 +1,24 @@
-# Build Cargo Box Sell
+# Building Cargo Box Sell
 
-The plugin builds without a game installation. You need Visual Studio 2022 or newer with the C++ desktop workload, MSVC and a Windows SDK. MinHook source is included.
+The release contains one BepInEx plugin. Building it requires a Windows installation of Moon Sweepers 1.1.1, the three dependencies in [Installation](README.md#installation), and the .NET 8 SDK or newer.
 
-1. Open an **x64 Native Tools Command Prompt** at the repository root.
-2. Run `build.cmd`. It builds `build\CargoBoxSell.asi` and runs the offline tests. The plugin links the C++ runtime statically.
-3. For a full installation ZIP, run `powershell -NoProfile -File .\package.ps1` from the same prompt. Packaging runs the build and tests, fetches the pinned loader archive on first use and verifies its SHA-256 checksum. To use an existing download, supply `-LoaderArchive C:\path\to\Ultimate-ASI-Loader-NoPDB_x64.zip`. The ZIP goes into `dist`.
+1. Start Moon Sweepers with BepInEx, ModEngine and MoonFramework installed, then close the game. ModEngine generates the .NET versions of the game's types and methods under `BepInEx/interop`.
+2. In PowerShell at the repository root, run the following command with the path to your game.
 
-The tests cover timing, input settings, prompt text, mixed cargo, refused transactions and repeat presses. They simulate station responses. For a gameplay check, use a small cargo box. Verify normal pickup, hold cancellation and a single payout after a completed sale. Check the box stays gone after a normal save and reload.
+```powershell
+.\package.ps1 -GameDir 'D:\SteamLibrary\steamapps\common\Moon Sweepers'
+```
 
-## How the mod works
+The script builds the .NET 6 plugin, runs the offline tests and writes the installation ZIP to `dist`. No game or dependency DLLs are copied into the ZIP. To run the tests on their own, use `dotnet run --project tests -c Release`. These tests use simulated station responses and need no game files.
 
-The game identifies the box under the crosshair and checks whether the player can reach it. The plugin runs during MoonStorageInteraction.Update. MinHook redirects that method and two shared methods while the game is running. Only the calls to MoonActionPromptCard.Show and Binding.get_Pressed from the cargo box branch change behavior. Other prompts and inputs pass through unchanged. The sell hint goes on a second line. When Interact sells immediately, the prompt instead shows a single Sell cargo line with the original separator and weight.
+## How it works
 
-The plugin checks the current box again before selling. It quotes every nonempty resource slot against one StationCredit value. Only after the station accepts the whole load does it call CommitStationCredit once, empty the box and request a normal save. The game handles automatic station payout. No physical conveyor capsules are spawned or counted as deliveries.
+BepInEx loads the plugin after MoonFramework. Harmony lets both mods adjust the same game methods. During `MoonStorageInteraction.Update` we identify the component's own ready cargo box prompt. Only the next Interact press check in that update can start or finish a sale. Releasing a shared control early returns the normal pickup action to the game.
 
-## Updating game support
+On a sale, MoonFramework and the game must both identify the player as the host or a solo player. The plugin checks the target, reach, save state and station capacity. It asks the game for one combined station credit and calculates the receipt using the game's sale prices and wallet format. Unknown resource slots or partial quotes cancel the sale. The station must accept the full mass before the game receives the credit and the box is cleared. The plugin then updates connected players and requests a normal save.
 
-The game compiles its C# code into native machine code using Unity IL2CPP. A game update can change both the addresses of methods and the locations of fields inside objects. The two file hashes in `src/GameBuild.h` prevent a mismatched version from loading. To support another build, verify the methods, field layout, call sites, control codes, cargo order and station accounting before replacing the hashes. The input and prompt logic is in `src/Controls.h` and `src/Logic.h`. The integration and startup checks are in `src/CargoBoxSell.cpp`.
+## Testing a game update
 
-## Third-party components
+The plugin checks the game version at startup. Before changing that check, rebuild with freshly generated game references and verify the prompt, input and station methods. Confirm that a short tap picks up one stack, changing targets cancels a hold, a completed sale pays only once, and a refused sale leaves the box intact. Check the sale message and save/reload behavior in a test world. Test both input devices and confirm that guests cannot sell.
 
-- The MinHook sources in `third_party/minhook` come from commit `c3fcafdc10146beb5919319d0683e44e3c30d537` (v1.3.4). Their original license applies.
-- The separately packaged Ultimate ASI Loader is unmodified except for its filename. The loader binary is excluded from Git. Its upstream license is in `third_party/ultimate-asi-loader`.
-
-Cargo Box Sell is licensed under GPL-3.0-or-later. Include the matching source link with each published binary. For release updates, keep the startup version, README links and package version in sync.
+The Nexus file labelled MoonFramework 1.0.5.2 reports 0.7.8 in the BepInEx log. The loader should report `Cargo box controls ready.` after MoonFramework loads. When releasing, keep the version in `Plugin.cs` and the project file in sync and provide the matching GPL source with the binary.

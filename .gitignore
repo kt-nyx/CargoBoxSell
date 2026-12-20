@@ -1,0 +1,11 @@
+/build/
+/dist/
+/.vs/
+*.user
+*.log
+*.asi
+*.dll
+*.exe
+*.obj
+*.pdb
+*.zip

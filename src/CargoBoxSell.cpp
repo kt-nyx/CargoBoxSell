@@ -5,6 +5,7 @@
 #include "GameBuild.h"
 #include "Logic.h"
 #include <MinHook.h>
+#include <array>
 #include <bcrypt.h>
 #include <cstdio>
 #include <filesystem>
@@ -119,6 +120,39 @@ bool inReach(Target t, Obj player, Obj box) {
     return reach > 0 && std::isfinite(reach) && x * x + y * y + z * z <= reach * reach;
 }
 
+// Read a game string without retaining its managed storage between frames.
+std::wstring_view textOf(Obj value) {
+    if (!value)
+        return {};
+    return {&field<wchar_t>(value, offset::stringChars), field<uint32_t>(value, offset::stringLength)};
+}
+
+// Win64 passes System.Decimal by address, with a separate result buffer.
+struct alignas(16) Decimal {
+    unsigned char bytes[16];
+};
+
+std::string saleReceipt(Obj world, Obj player, const std::array<double, cargoCount>& contents) {
+    // Price just this box at the station's current rate, including the player's bonus.
+    // Sum in the game's decimal precision before applying the wallet's abbreviations.
+    Decimal total{};
+    for (unsigned char type = 0; type < contents.size(); ++type) {
+        if (contents[type] <= 0)
+            continue;
+        Decimal value{}, sum{};
+        invoke<Decimal*>(rva::saleWorth, &value, world, player, type, contents[type]);
+        invoke<Decimal*>(rva::decimalAdd, &sum, &total, &value);
+        total = sum;
+    }
+    auto balance = textOf(invoke<Obj>(rva::formatWalletBalance, &total));
+    char utf8[96]{};
+    if (!balance.empty() &&
+        WideCharToMultiByte(CP_UTF8, 0, balance.data(), static_cast<int>(balance.size()), utf8,
+                            sizeof(utf8) - 1, nullptr, nullptr))
+        return std::string("Cargo box sold ($") + utf8 + ")";
+    return "Cargo box sold";
+}
+
 void sell(Target t) {
     auto w = t.world;
     if (isGuest(w))
@@ -144,7 +178,7 @@ void sell(Target t) {
     if (!array || field<size_t>(array, offset::arrayLength) != cargoCount)
         return notice(t.interaction, "Unknown cargo layout. Sale cancelled.");
     auto& kg = field<Cargo>(array, offset::arrayData);
-    double amount = 0;
+    const auto contents = std::to_array(kg); // A successful transfer empties the box.
     auto result = transfer(
         kg, invoke<double>(rva::storedStationKg, w),
         [&](int type, double mass, Credit& q) {
@@ -152,7 +186,6 @@ void sell(Target t) {
                                 mass, &q);
         },
         [&](Credit& q) {
-            amount = q.sold;
             // Win64 passes the 40-byte StationCredit by address.
             invoke<void>(rva::commitStationCredit, w, player, &q);
         });
@@ -166,10 +199,9 @@ void sell(Target t) {
     invoke<void>(rva::requestSave, w);       // RequestSave, using normal scheduling
     if (Obj prompt = field(t.interaction, offset::prompt))
         invoke<void>(rva::hidePrompt, prompt);
-    char text[120];
-    sprintf_s(text, "Cargo box sold (%.6g kg)", amount);
-    notice(t.interaction, text);
-    logLine(text);
+    auto receipt = saleReceipt(w, player, contents);
+    notice(t.interaction, receipt.c_str());
+    logLine(receipt.c_str());
 }
 
 // Binding.Keys understands the current keyboard and mouse mapping, including
@@ -184,13 +216,6 @@ bool keyboardState(Obj binding, int state) {
         return false;
     Obj control = invoke<Obj>(rva::keyboardItem, keyboard, key);
     return control && invoke<bool>(rva::bindingState, control, state);
-}
-
-// Read a game string without retaining its managed storage between frames.
-std::wstring_view textOf(Obj value) {
-    if (!value)
-        return {};
-    return {&field<wchar_t>(value, offset::stringChars), field<uint32_t>(value, offset::stringLength)};
 }
 
 void show(Obj card, Obj label, Obj title, bool ready, float progress, bool done, Obj method) {
@@ -348,7 +373,7 @@ DWORD WINAPI initialize(void*) {
         return 0;
     auto root = exe.parent_path();
     folder = root / "scripts";
-    logLine("Cargo Box Sell 0.5.0 starting.");
+    logLine("Cargo Box Sell 0.5.1 starting.");
     if (!matches(root / "GameAssembly.dll", assemblyHash) ||
         !matches(root / "MoonSweepers_Data/il2cpp_data/Metadata/global-metadata.dat", metadataHash)) {
         logLine("Disabled. Game files do not match Steam build 27529147.");

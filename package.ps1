@@ -3,7 +3,7 @@
 param([string] $LoaderArchive)
 
 $ErrorActionPreference = 'Stop'
-$version = '0.5.0'
+$version = '0.5.1'
 $loaderUrl = 'https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/download/v10.1.4/Ultimate-ASI-Loader-NoPDB_x64.zip'
 $archiveHash = 'D16E0FCCF13B92C07BAF41EF5B3394A085A03027F07186A1FC44085C574CA461'
 $loaderHash = 'BADC560E509EB3DC416B9C0AA9D17541AB297FB38D2FDFAE52D9699D8C8AED1B'

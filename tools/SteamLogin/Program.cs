@@ -14,9 +14,9 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         using var window = new Form
         {
-            Text = "Cargo Box Sell • Steam sign-in",
-            ClientSize = new Size(500, 565), StartPosition = FormStartPosition.CenterScreen,
-            MaximizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog
+            Text = "Cargo Box Sell • Steam Guard QR",
+            ClientSize = new Size(540, 664), StartPosition = FormStartPosition.CenterScreen,
+            TopMost = true, MaximizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog
         };
         var instructions = new Label
         {
@@ -25,8 +25,8 @@ internal static class Program
                    " (steam-build). Steam access can extend to other games on this account.",
             Bounds = new Rectangle(24, 16, 452, 96), Font = new Font("Segoe UI", 10)
         };
-        var qr = new PictureBox { Bounds = new Rectangle(65, 112, 370, 370), SizeMode = PictureBoxSizeMode.Zoom };
-        var status = new Label { Bounds = new Rectangle(20, 488, 460, 70), TextAlign = ContentAlignment.MiddleCenter };
+        var qr = new PictureBox { Bounds = new Rectangle(40, 112, 460, 460), SizeMode = PictureBoxSizeMode.CenterImage };
+        var status = new Label { Bounds = new Rectangle(20, 580, 500, 70), TextAlign = ContentAlignment.MiddleCenter };
         window.Controls.AddRange([instructions, qr, status]);
         using var cancel = new CancellationTokenSource(TimeSpan.FromMinutes(8));
         window.FormClosed += (_, _) => cancel.Cancel();
@@ -49,18 +49,20 @@ internal static class Program
                     using var generator = new QRCodeGenerator();
                     using var data = generator.CreateQrCode(session.ChallengeURL, QRCodeGenerator.ECCLevel.M);
                     using var code = new PngByteQRCode(data);
-                    using var stream = new MemoryStream(code.GetGraphic(7));
+                    using var stream = new MemoryStream(code.GetGraphic(Math.Max(1, qr.Width / data.ModuleMatrix.Count)));
                     using var image = Image.FromStream(stream);
                     qr.Image?.Dispose();
                     qr.Image = new Bitmap(image);
+                    status.Text = $"New Steam QR code at {DateTime.Now:T}. Scan using Steam Guard.";
                 }
                 session.ChallengeURLChanged = () => window.BeginInvoke(Draw);
                 Draw();
-                status.Text = "Waiting for Steam Guard approval. Close this window to cancel.";
+                window.Activate();
                 var login = await session.PollingWaitForResultAsync(cancel.Token);
                 cancel.Token.ThrowIfCancellationRequested();
                 qr.Image?.Dispose();
                 qr.Image = null;
+                window.TopMost = false;
                 status.Text = "Setting the two GitHub environment secrets…";
                 await SetSecret("STEAM_ACCOUNT", login.AccountName);
                 await SetSecret("STEAM_REFRESH_TOKEN", login.RefreshToken);

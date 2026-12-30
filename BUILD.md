@@ -21,23 +21,28 @@ On a sale, MoonFramework and the game must both identify the player as the host 
 
 The plugin resolves its compiled game and framework references before applying hooks. It logs the game version for troubleshooting. A missing method disables selling, and a failure during a sale cancels the gesture without retrying the transaction. The next interaction uses normal pickup. A game or framework crash outside these managed callbacks is beyond this protection.
 
-## Updating for a Steam release
+## Automatic Steam updates
 
-GitHub checks the public branch every six hours. The local maintenance job uses the same check and your licensed Steam installation to build the plugin. No game files, Steam credentials or public pull request jobs go to the Windows builder.
+The [Steam updates workflow](https://github.com/kt-nyx/CargoBoxSell/actions/workflows/update.yml) checks the public Steam branch every six hours. An unchanged build stops after the metadata check. Everything runs on GitHub-hosted runners. The maintainer's PC and Steam library can be offline.
 
-Run these commands in a clean checkout on Windows with PowerShell 7.4+, Python 3.11+ and the .NET SDK.
+1. A Windows runner downloads the public Windows depot for Steam app 5335510. The Steam client confirms the public build number against the initial metadata check. The runner also downloads BepInEx, ModEngine and MoonFramework and checks their SHA-256 hashes.
+2. The workflow increments the plugin patch version, adds release notes and regenerates the game references from the downloaded build. It compiles the DLL, runs offline tests and starts an isolated copy of Moon Sweepers with the packaged plugin. The probe checks all three hooks, the Interact binding, cargo slots, cargo and silo prompts and the wallet formatter. It exits before loading a world.
+3. A separate Linux runner receives only the mod ZIP and release record. It recreates the source changes from the previous version, compares the checksum, inspects the ZIP and checks Steam again. If main has moved or any check fails, the release stops.
+4. A passing new build gets a Git commit, tag and GitHub release. The workflow calls the Nexus workflow directly because a release made with GitHub's own token does [not normally trigger another workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
 
-```powershell
-python scripts/steam.py
-python scripts/release.py --prepare 'D:\SteamLibrary\steamapps\common\Moon Sweepers'
-```
+Compatible changes are handled by rebuilding against the new game types. If the game removes functions or changes behavior, the checks may fail and require a source or dependency update. The tests cannot verify a real sale or save and reload. Inspect failed runs in Actions before retrying. No game files, Steam sessions or dependency archives belong in the release.
 
-An unchanged build does nothing. When the installed build matches a new public build, the script increments the patch version and adds a changelog entry. It copies the game and required plugins to an isolated temporary directory, generates new references through ModEngine and runs the offline tests. A second startup checks the packaged DLL, all three hooks, the cargo and silo prompts, cargo slots and the wallet formatter. The probe exits before loading a world. It stays out of the ZIP.
+## Credentials and maintenance
 
-A failure leaves the previous release record intact. Resolve the reported incompatibility and repeat the preparation command. Review any changes to game input, station credit, multiplayer or save behavior before publishing. Startup checks cannot establish that a sale persists after reloading a world.
+- Restrict the GitHub environment `steam-build` to the `main` branch. Use a dedicated Steam account that owns Moon Sweepers when possible. A Steam session can access other games owned by the account.
+- For initial setup or an expired session, run `dotnet run --project tools/SteamLogin -c Release` on Windows with the .NET 10 SDK and GitHub CLI signed in. Approve the QR code with Steam Guard. The helper sends the new account name and session directly to the environment secrets `STEAM_ACCOUNT` and `STEAM_REFRESH_TOKEN` in kt-nyx/CargoBoxSell. It never needs the Steam password. Revoke the session through Steam if access is no longer needed.
+- The repository secret `NEXUSMODS_API_KEY` needs download access to the two Nexus dependencies and permission to update Moon Sweepers mod 225. If a dependency changes, review the new release and update its file ID and checksum in `scripts/dependencies.ps1`.
+- GitHub can [disable scheduled workflows after 60 days of inactivity](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) on a public repository. Re-enable the workflow from Actions if necessary.
 
-## Publishing
+## Testing and recovery
 
-Only a passing check should update `release.json`. It records the Steam build, game version, plugin version and SHA-256 checksum of the tested ZIP. Use `python scripts/release.py` to verify the archive. Commit the source, release record and changelog together. Once the Compatibility workflow passes on main, tag that commit as `vX.Y.Z` and publish a GitHub release with `dist/CargoBoxSell-X.Y.Z.zip`.
+Use **Actions → Steam updates → Run workflow** with publishing unchecked to rehearse the entire build on the current game version. This leaves main, release tags and Nexus untouched. Checking the publishing option still requires a newer Steam build.
 
-The Nexus workflow checks the tag against main, runs tests and compares the archive to the release record. It uses the GitHub Actions secret `NEXUSMODS_API_KEY` to update the primary file on Moon Sweepers mod 225. It keeps the file description, moves the previous file to Old versions and verifies the public version and changelog. Manual dispatch defaults to checking Nexus metadata only. Check the live file before retrying a failed upload.
+For local reproduction, use Python 3.11+ and PowerShell 7.4+ in a clean checkout. Run `python scripts/steam.py` to check the public version or `./scripts/check-game.ps1 -GameDir 'D:\SteamLibrary\steamapps\common\Moon Sweepers'` to run the isolated test on an installed game.
+
+The Nexus workflow checks the tag, ZIP and changelog before updating the primary download. It preserves the file description and moves the previous file to Old versions. If verification times out after upload, check the public page. Use the two Nexus version IDs in the Nexus workflow's manual form to verify the existing upload without posting a second copy. If only the GitHub release exists, use the Nexus publish option after confirming that its tag still points to main.

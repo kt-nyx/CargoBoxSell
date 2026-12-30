@@ -68,3 +68,29 @@ class ReleaseTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "does not point"):
             nexus.verify(dict(next_version="0.6.1"), "100", read)
+
+
+    def test_rehearsal_and_new_build_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project, notes, manifest = root / "project", root / "notes", root / "release"
+            project.write_text("<Project><PropertyGroup><Version>1.3.9</Version></PropertyGroup></Project>")
+            notes.write_text("# Cargo Box Sell\n\n## Version 1.3.9\n")
+            manifest.write_text('{"steamBuild": 100, "version": "1.3.9"}')
+            candidate = root / "candidate"
+            record = dict(version="1.3.10", steamBuild=100, gameVersion="1.2.3", sha256="fake")
+            candidate.write_text(json.dumps(record))
+            with patch.multiple(release, PROJECT=project, NOTES=notes, MANIFEST=manifest,
+                                public_build=lambda: 100, checksum=lambda: "tested", verify=lambda: None):
+                with self.assertRaisesRegex(ValueError, "already released"):
+                    release.accept_candidate(candidate, 100, False)
+                with self.assertRaisesRegex(ValueError, "no longer matches"):
+                    release.accept_candidate(candidate, 101, True)
+                with self.assertRaisesRegex(ValueError, "Unexpected release record"):
+                    release.accept_candidate(candidate, 100, True)
+                self.assertEqual(json.loads(manifest.read_text())["version"], "1.3.9")
+                record["sha256"] = "tested"
+                candidate.write_text(json.dumps(record))
+                release.accept_candidate(candidate, 100, True)
+                self.assertEqual(json.loads(manifest.read_text()), record)
+                self.assertEqual(notes.read_text().count("## Version 1.3.10"), 1)

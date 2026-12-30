@@ -26,6 +26,7 @@ foreach ($file in 'MoonSweepers.exe','GameAssembly.dll','UnityPlayer.dll','winht
 Copy-Item -LiteralPath "$FrameworkDir\MoonFramework.dll" -Destination $plugins
 
 function Invoke-StartupTest([bool]$Smoke) {
+    Write-Host "Starting isolated test (packaged plugin = $Smoke)"
     dotnet build "$root\probe\Probe.csproj" -c Release "-p:GameDir=$stage" "-p:Smoke=$Smoke" --no-incremental
     if ($LASTEXITCODE) { throw 'Probe build failed.' }
     Copy-Item "$root\probe\bin\Release\net6.0\Probe.dll" $plugins -Force
@@ -37,6 +38,7 @@ function Invoke-StartupTest([bool]$Smoke) {
         $process.Kill()
         throw 'Test startup timed out.'
     }
+    Write-Host "Game process exited with code $($process.ExitCode)."
     $log = Get-Content "$stage\BepInEx\LogOutput.log" -Raw
     # On a clean install the stock generator fails on this game's metadata
     # before ModEngine supplies the real references. Only allow that recovery.
@@ -53,13 +55,30 @@ function Invoke-StartupTest([bool]$Smoke) {
     Rename-Item "$stage\passed" -NewName "passed-$Smoke"
 }
 
-# Generate fresh references without launching a world, then test the packaged DLL.
-Invoke-StartupTest $false
-& "$root\package.ps1" -GameDir $stage
-$version = ([xml](Get-Content "$root\src\CargoBoxSell.csproj" -Raw)).Project.PropertyGroup.Version
-Expand-Archive -LiteralPath "$root\dist\CargoBoxSell-$version.zip" -DestinationPath $stage
-Invoke-StartupTest $true
-Write-Host "Startup and cargo prompt checks passed for $($info.version)."
+try {
+    # Generate fresh references without launching a world, then test the packaged DLL.
+    Invoke-StartupTest $false
+    & "$root\package.ps1" -GameDir $stage
+    $version = ([xml](Get-Content "$root\src\CargoBoxSell.csproj" -Raw)).Project.PropertyGroup.Version
+    Expand-Archive -LiteralPath "$root\dist\CargoBoxSell-$version.zip" -DestinationPath $stage
+    Invoke-StartupTest $true
+    Write-Host "Startup and cargo prompt checks passed for $($info.version)."
+} catch {
+    # The hosted VM disappears after this job. Include startup diagnostics
+    # without uploading the game directory or interpreting workflow commands.
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        $marker = [guid]::NewGuid().ToString()
+        Write-Host "::stop-commands::$marker"
+        foreach ($file in 'test.log','BepInEx\LogOutput.log','BepInEx\ErrorLog.log') {
+            if (Test-Path -LiteralPath "$stage\$file") {
+                Write-Host "Last lines of $file"
+                Get-Content -LiteralPath "$stage\$file" -Tail 22 | ForEach-Object { Write-Host $_ }
+            }
+        }
+        Write-Host "::$($marker)::"
+    }
+    throw
+}
 # Only remove this script's unique, disposable copy after a successful run.
 $actual = (Resolve-Path -LiteralPath $stage).Path
 if ($actual -eq $stage -and (Split-Path $actual -Leaf) -match '^CargoBoxSell-test-[0-9a-f-]{36}$' -and

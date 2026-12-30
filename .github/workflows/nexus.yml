@@ -4,6 +4,12 @@ on:
     types: [published]
   workflow_dispatch:
     inputs:
+      previous_id:
+        type: string
+        description: Previous Nexus version ID for read-only verification
+      current_id:
+        type: string
+        description: Published Nexus version ID for read-only verification
       publish:
         type: boolean
         description: Publish the tested GitHub release to Nexus
@@ -38,8 +44,17 @@ jobs:
           version=$(jq -er '.version' release.json)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Recheck an existing Nexus upload without publishing
+        if: inputs.current_id || inputs.previous_id
+        env:
+          NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+          PREVIOUS_ID: ${{ inputs.previous_id }}
+          NEXUS_VERSION_ID: ${{ inputs.current_id }}
+        run: |
+          [[ "$PREVIOUS_ID" =~ ^[0-9]+$ && "$NEXUS_VERSION_ID" =~ ^[0-9]+$ ]]
+          python3 scripts/nexus_release_metadata.py verify --snapshot "$RUNNER_TEMP/nexus.json"
       - name: Verify published tag, package checksum and contents
-        if: github.event_name == 'release' || inputs.publish
+        if: github.event_name == 'release' || (inputs.publish && !inputs.current_id && !inputs.previous_id)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
@@ -51,12 +66,13 @@ jobs:
           gh release download "$tag" -p "CargoBoxSell-$RELEASE_VERSION.zip" -D dist
           python3 scripts/release.py
       - name: Check current Nexus file, description and changelog
+        if: "!inputs.current_id && !inputs.previous_id"
         id: meta
         env:
           NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
         run: python3 scripts/nexus_release_metadata.py prepare --snapshot "$RUNNER_TEMP/nexus.json"
       - name: Publish to Nexus
-        if: github.event_name == 'release' || inputs.publish
+        if: github.event_name == 'release' || (inputs.publish && !inputs.current_id && !inputs.previous_id)
         id: upload
         uses: Nexus-Mods/upload-action@8ad36f03907055b0ad3ce85598a1ee490b1e96e4
         with:
@@ -75,7 +91,7 @@ jobs:
           show_requirements_pop_up: true
           update_mod_version: true
       - name: Verify new primary file, previous version and release notes
-        if: github.event_name == 'release' || inputs.publish
+        if: github.event_name == 'release' || (inputs.publish && !inputs.current_id && !inputs.previous_id)
         env:
           NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
           NEXUS_VERSION_ID: ${{ steps.upload.outputs.version_id }}

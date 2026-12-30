@@ -57,3 +57,13 @@ class ReleaseTests(unittest.TestCase):
         mod["game_scoped_id"] = "2"
         with self.assertRaises(ValueError):
             nexus.prepare("0.6.1", read)
+
+
+    def test_nexus_primary_still_processing(self):
+        def read(path):
+            if path.endswith("/225"):
+                return dict(data=dict(version="0.6.1", main_file_version=None))
+            return dict(data={})
+
+        with self.assertRaisesRegex(ValueError, "does not point"):
+            nexus.verify(dict(next_version="0.6.1"), "100", read)

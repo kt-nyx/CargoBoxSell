@@ -61,7 +61,7 @@ def prepare(next_version: str, read=read_api) -> dict:
     mod = read(f"/v3/games/{GAME}/mods/{MOD_ID}")["data"]
     if identifier(mod["id"]) != "46273977647329" or str(mod["game_scoped_id"]) != MOD_ID:
         raise ValueError("Unexpected mod identity")
-    current = identifier(mod["main_file_version"]["id"])
+    current = identifier((mod.get("main_file_version") or {}).get("id"))
     primary = read(f"/v3/mod-file-versions/{current}")["data"]
     file_id = identifier(primary["file"]["id"])
     def semver(value):
@@ -139,14 +139,16 @@ def changelog_text(html: str) -> str:
 def verify(snapshot: dict, version_id: str, read=read_api) -> dict:
     published = read(f"/v3/mod-file-versions/{identifier(version_id)}")["data"]
     mod = read(f"/v3/games/{GAME}/mods/{MOD_ID}")["data"]
-    if mod["version"] != snapshot["next_version"] or identifier(mod["main_file_version"]["id"]) != version_id:
+    # Nexus can expose the new version before its primary download is visible.
+    main_file = mod.get("main_file_version") or {}
+    if mod["version"] != snapshot["next_version"] or str(main_file.get("id")) != version_id:
         raise ValueError("Mod page does not point to the new version yet")
     previous = read(f"/v3/mod-file-versions/{identifier(snapshot['previous_version_id'])}")["data"]
     if identifier(published["file"]["id"]) != snapshot["file_id"]:
         raise ValueError("Published version belongs to another Nexus file")
     if published["version"] != snapshot["next_version"] or published["category"] != "main":
         raise ValueError("Published version is not the expected main file")
-    if previous["category"] != "old_version":
+    if previous["category"] != "old_version" or identifier(previous["file"]["id"]) != snapshot["file_id"]:
         raise ValueError("Previous version has not become a visible old version")
     details = file_details(published["game_scoped_id"], read)
     if identifier(details["file_id"]) != identifier(published["game_scoped_id"]):
@@ -189,8 +191,23 @@ def main() -> None:
         print(f"Copying raw BBCode description from Nexus {snapshot['previous_version']} "
               f"({len(snapshot['description'])} characters)")
     else:
-        snapshot = json.loads(args.snapshot.read_text(encoding="utf-8"))
-        for attempt in range(6):
+        if os.getenv("PREVIOUS_ID"):
+            # Recheck an upload independently of the runner that published it.
+            old_id = identifier(os.environ["PREVIOUS_ID"])
+            old = read_api(f"/v3/mod-file-versions/{old_id}")["data"]
+            details = file_details(old["game_scoped_id"])
+            description = description_bbcode(details["description"])
+            version = os.environ["RELEASE_VERSION"]
+            snapshot = {
+                "previous_version_id": old_id, "previous_version": old["version"],
+                "next_version": version, "file_id": identifier(old["file"]["id"]),
+                "mod_id": "46273977647329", "description": description,
+                "description_sha256": hashlib.sha256(description.encode()).hexdigest(),
+                "changelog": release_changelog(Path("CHANGELOG.md"), version),
+            }
+        else:
+            snapshot = json.loads(args.snapshot.read_text(encoding="utf-8"))
+        for attempt in range(18):
             try:
                 result = verify(snapshot, os.environ["NEXUS_VERSION_ID"])
                 print(json.dumps(result))
@@ -202,7 +219,7 @@ def main() -> None:
                                      "File description preserved; release changelog verified.\n")
                 return
             except ValueError:
-                if attempt == 5:
+                if attempt == 17 or os.getenv("PREVIOUS_ID"):
                     raise
                 time.sleep(10)
 

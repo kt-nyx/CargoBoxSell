@@ -1,5 +1,13 @@
 name: Nexus
 on:
+  workflow_call:
+    inputs:
+      publish:
+        required: true
+        type: boolean
+    secrets:
+      NEXUSMODS_API_KEY:
+        required: true
   release:
     types: [published]
   workflow_dispatch:
@@ -26,7 +34,7 @@ jobs:
     if: >-
       github.repository == 'kt-nyx/CargoBoxSell' &&
       ((github.event_name == 'release' && !github.event.release.prerelease) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+      (github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:

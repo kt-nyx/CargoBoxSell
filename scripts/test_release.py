@@ -17,7 +17,8 @@ class ReleaseTests(unittest.TestCase):
             local.assert_not_called()
 
     def test_pending_steam_update(self):
-        with patch.object(release, "public_build", return_value=123), patch.object(release, "installed", return_value=(122, "1.0")):
+        tested = json.loads(release.MANIFEST.read_text())["steamBuild"]
+        with patch.object(release, "public_build", return_value=tested + 1), patch.object(release, "installed", return_value=(tested, "1.0")):
             with self.assertRaisesRegex(ValueError, "Waiting for Steam"):
                 release.prepare(None)
 

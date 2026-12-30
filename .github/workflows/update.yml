@@ -1,0 +1,148 @@
+name: Steam updates
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish if a newer public Steam build passes all checks
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: steam-compatibility
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    if: github.repository == 'kt-nyx/CargoBoxSell' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.steam.outputs.build }}
+      run: ${{ steps.steam.outputs.run }}
+      publish: ${{ steps.steam.outputs.publish }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - id: steam
+        name: Check the public Steam build
+        env:
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+        run: |
+          status=$(python3 scripts/steam.py)
+          echo "$status" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "build=$(jq -r .public <<< "$status")" >> "$GITHUB_OUTPUT"
+          if [[ "$PUBLISH" == false ]] || jq -e '.pending' <<< "$status"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: detect
+    if: needs.detect.outputs.run == 'true'
+    runs-on: windows-2025
+    environment: steam-build
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: SteamRE/DepotDownloader
+          ref: c553ef4d60c00a4f5fd16c9fe017f569001589ff
+          persist-credentials: false
+          path: downloader
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Build Steam download client
+        run: ./scripts/build-downloader.ps1 -Source "$PWD\downloader"
+      - name: Get verified dependencies
+        env:
+          NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+        run: ./scripts/dependencies.ps1 -GameDir "$env:RUNNER_TEMP\game"
+      - name: Download public Windows depot from Steam
+        timeout-minutes: 10
+        env:
+          STEAM_ACCOUNT: ${{ secrets.STEAM_ACCOUNT }}
+          STEAM_REFRESH_TOKEN: ${{ secrets.STEAM_REFRESH_TOKEN }}
+          EXPECTED_BUILD: ${{ needs.detect.outputs.build }}
+        run: |
+          if (!$env:STEAM_ACCOUNT -or !$env:STEAM_REFRESH_TOKEN) { throw 'Steam login required. See BUILD.md.' }
+          dotnet downloader/out/DepotDownloader.dll -app 5335510 -depot 5335511 -username $env:STEAM_ACCOUNT -remember-password -dir "$env:RUNNER_TEMP\game"
+          if ($LASTEXITCODE) { throw 'Steam download failed. Check ownership and session validity.' }
+      - name: Rebuild and test the packaged plugin in Moon Sweepers
+        env:
+          EXPECTED_BUILD: ${{ needs.detect.outputs.build }}
+          PUBLISH: ${{ needs.detect.outputs.publish }}
+        run: |
+          $options = @()
+          if ($env:PUBLISH -ne 'true') { $options += '--rehearsal' }
+          python scripts/release.py --prepare "$env:RUNNER_TEMP\game" --steam-build $env:EXPECTED_BUILD @options
+          if ($LASTEXITCODE) { throw 'Game compatibility checks failed.' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: candidate
+          path: |
+            release.json
+            dist/CargoBoxSell-*.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  verify:
+    needs: [detect, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: candidate
+          path: candidate
+      - name: Reconstruct release metadata and verify the tested ZIP
+        env:
+          EXPECTED_BUILD: ${{ needs.detect.outputs.build }}
+          PUBLISH: ${{ needs.detect.outputs.publish }}
+        run: |
+          mkdir dist
+          cp candidate/dist/CargoBoxSell-*.zip dist/
+          options=()
+          if [[ "$PUBLISH" != true ]]; then options+=(--rehearsal); fi
+          python3 scripts/release.py --candidate candidate/release.json --steam-build "$EXPECTED_BUILD" "${options[@]}"
+          python3 -m unittest discover -s scripts
+          git diff --check
+          cat release.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish source and GitHub release
+        if: needs.detect.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          version=$(jq -er '.version' release.json)
+          tag="v$version"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- src/CargoBoxSell.csproj CHANGELOG.md release.json
+          git commit -m "Update Cargo Box Sell $version for Steam build $(jq .steamBuild release.json)"
+          git tag "$tag"
+          gh auth setup-git
+          git push --atomic origin HEAD:main "refs/tags/$tag"
+          gh release create "$tag" "dist/CargoBoxSell-$version.zip" --verify-tag --title "Cargo Box Sell $version" --notes "$(sed -n '5p' CHANGELOG.md)"
+
+  nexus:
+    needs: [detect, verify]
+    if: needs.detect.outputs.publish == 'true'
+    uses: ./.github/workflows/nexus.yml
+    with:
+      publish: true
+    secrets:
+      NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}

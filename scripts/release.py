@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Prepare locally against Steam, then verify the exact same archive in CI."""
+"""Prepare against a verified Steam download, then verify the exact same archive in CI."""
 import argparse
 import hashlib
 import json
@@ -56,21 +56,17 @@ def installed(game):
     build = int(values["buildid"])
     if values["appid"] != "5335510" or values["StateFlags"] != "4" or int(values["TargetBuildID"]) != build:
         raise ValueError("Steam update incomplete")
+    return build, game_version_of(game)
+
+
+def game_version_of(game):
     info = json.loads((game / "MoonSweepers_Data/StreamingAssets/MoonDiagnostics.json").read_bytes())
     if not re.fullmatch(r"\d+(?:\.\d+){1,3}", info["version"]):
         raise ValueError("Unexpected game version")
-    return build, info["version"]
+    return info["version"]
 
 
-def prepare(game):
-    last = json.loads(MANIFEST.read_text())
-    build = public_build()
-    if build == last["steamBuild"]:
-        print("Already tested this Steam build.")
-        return
-    local, game_version = installed(game)
-    if local != build:
-        raise ValueError(f"Waiting for Steam build {build}. Installed build is {local}.")
+def next_version(last, build, game_version):
     old = last["version"]
     base, patch = old.rsplit(".", 1)
     new = f"{base}.{int(patch) + 1}"
@@ -83,10 +79,51 @@ def prepare(game):
     if version() != new:
         raise ValueError("Unexpected version in working tree")
     release_changelog(NOTES, new)
+    return new
+
+
+def prepare(game, downloaded=None, rehearsal=False):
+    last = json.loads(MANIFEST.read_text())
+    build = public_build()
+    if build == last["steamBuild"] and not rehearsal:
+        print("Already tested this Steam build.")
+        return
+    if build < last["steamBuild"]:
+        raise ValueError("Refusing to publish against an older build")
+
+    def identity():
+        if downloaded is not None:
+            return downloaded, game_version_of(game)
+        return installed(game)
+
+    local, game_version = identity()
+    if local != build:
+        raise ValueError(f"Waiting for Steam build {build}. Installed build is {local}.")
+    new = next_version(last, build, game_version)
     subprocess.run(["pwsh", "-NoProfile", "-File", ROOT / "scripts/check-game.ps1", "-GameDir", game], check=True)
-    if installed(game) != (build, game_version) or public_build() != build:
+    if identity() != (build, game_version) or public_build() != build:
         raise ValueError("Steam changed while testing")
     result = dict(version=new, steamBuild=build, gameVersion=game_version, sha256=checksum())
+    MANIFEST.write_text(json.dumps(result, indent=2) + "\n", newline="\n")
+    verify()
+
+
+def accept_candidate(path, expected, rehearsal):
+    # Reconstruct the only source changes allowed in an automatic release.
+    # The build runner supplies only a ZIP and numeric version metadata.
+    last = json.loads(MANIFEST.read_text())
+    candidate = json.loads(path.read_text())
+    if expected != public_build() or expected < last["steamBuild"]:
+        raise ValueError("Candidate no longer matches Steam")
+    if expected == last["steamBuild"] and not rehearsal:
+        raise ValueError("This build was already released")
+    game = candidate["gameVersion"]
+    if not re.fullmatch(r"\d+(?:\.\d+){1,3}", game):
+        raise ValueError("Invalid Moon Sweepers version")
+    new = next_version(last, expected, game)
+    result = dict(version=new, steamBuild=expected, gameVersion=game, sha256=checksum())
+    if candidate != result:
+        raise ValueError("Unexpected release record")
     MANIFEST.write_text(json.dumps(result, indent=2) + "\n", newline="\n")
     verify()
 
@@ -94,8 +131,13 @@ def prepare(game):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prepare", type=Path, metavar="GAME_DIR")
+    parser.add_argument("--steam-build", type=int)
+    parser.add_argument("--candidate", type=Path)
+    parser.add_argument("--rehearsal", action="store_true")
     args = parser.parse_args()
     if args.prepare:
-        prepare(args.prepare.resolve())
+        prepare(args.prepare.resolve(), args.steam_build, args.rehearsal)
+    elif args.candidate:
+        accept_candidate(args.candidate, args.steam_build, args.rehearsal)
     else:
         verify()

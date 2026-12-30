@@ -71,6 +71,20 @@ Result Transfer(double stored, int reject = -1, double missing = 0)
 Check(Transfer(999999) == Result.Full);
 Check(Transfer(0, 5) == Result.Refused && Transfer(0, missing: 1) == Result.Refused);
 Check(cargo.SequenceEqual(original) && commits == 0);
+foreach (bool duringCommit in new[] { false, true })
+{
+    int attempts = 0;
+    try
+    {
+        Station.Transfer(cargo, 0, (_, _) => duringCommit ? true : throw new MissingMethodException(), () => original.Sum(),
+            () => { attempts++; throw new MissingMethodException(); });
+        Check(false);
+    }
+    catch (MissingMethodException)
+    {
+        Check(cargo.SequenceEqual(original) && attempts == (duringCommit ? 1 : 0));
+    }
+}
 Check(Transfer(0) == Result.Ok && commits == 1 && cargo.All(n => n == 0));
 Check(Transfer(0) == Result.Invalid);
 cargo[2] = -1;

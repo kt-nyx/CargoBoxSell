@@ -4,7 +4,7 @@ param([Parameter(Mandatory = $true)][string]$GameDir)
 
 $ErrorActionPreference = 'Stop'
 $GameDir = (Resolve-Path -LiteralPath $GameDir).Path
-dotnet build "$PSScriptRoot\src\CargoBoxSell.csproj" -c Release "-p:GameDir=$GameDir"
+dotnet build --no-incremental "$PSScriptRoot\src\CargoBoxSell.csproj" -c Release "-p:GameDir=$GameDir"
 if ($LASTEXITCODE) { throw 'Plugin build failed.' }
 dotnet run --project "$PSScriptRoot\tests\Tests.csproj" -c Release
 if ($LASTEXITCODE) { throw 'Tests failed.' }
@@ -27,8 +27,13 @@ try {
     $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($item in $files.GetEnumerator()) {
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $item.Value,
-                "BepInEx/plugins/CargoBoxSell/$($item.Key)")
+            $entry = $zip.CreateEntry("BepInEx/plugins/CargoBoxSell/$($item.Key)")
+            $entry.LastWriteTime = [DateTimeOffset]::UnixEpoch.AddYears(30)
+            $target = $entry.Open()
+            try {
+                $source = [IO.File]::OpenRead($item.Value)
+                try { $source.CopyTo($target) } finally { $source.Dispose() }
+            } finally { $target.Dispose() }
         }
     } finally { $zip.Dispose() }
 } finally { $stream.Dispose() }

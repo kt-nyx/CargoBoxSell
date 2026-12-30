@@ -21,7 +21,7 @@ You can modify the config to change these binds or tap (rather than hold) to sel
 
 - [BepInEx 6 build 791](https://builds.bepinex.dev/projects/bepinex_be/791/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.791%2Bb782da4.zip) (Unity IL2CPP, Windows x64)
 - [MoonSweepers BepInEx Patcher](https://www.nexusmods.com/moonsweepers/mods/9) v1.0.2 or later
-- [Moon Framework](https://www.nexusmods.com/moonsweepers/mods/41) v1.0.5.2 or later
+- [Moon Framework](https://www.nexusmods.com/moonsweepers/mods/41) for your game version (1.1.21 for Moon Sweepers 1.1.2)
 
 ## Installation
 
@@ -33,6 +33,8 @@ You can modify the config to change these binds or tap (rather than hold) to sel
 To find your installation folder, right-click Moon Sweepers in Steam and select **Manage → Browse local files**.
 
 **Upgrading from v0.5.1 or earlier?** Remove `scripts\CargoBoxSell.asi` and make sure you're using BepInEx's `winhttp.dll`. Leave `scripts\CargoBoxSell.ini` in place so the mod can import your settings on first launch.
+
+The mod tries to run on newer game versions. If the sell prompt disappears after an update, check that MoonFramework supports your game version and look for **Cargo Box Sell** in `BepInEx\LogOutput.log`.
 
 ## Configuration
 

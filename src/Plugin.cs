@@ -7,7 +7,7 @@ using MoonFramework;
 
 namespace CargoBoxSell;
 
-[BepInPlugin(Id, "Cargo Box Sell", "0.6.0")]
+[BepInPlugin(Id, "Cargo Box Sell", Build.Version)]
 [BepInDependency(FrameworkPlugin.Guid)]
 [BepInProcess("MoonSweepers.exe")]
 public sealed class Plugin : BasePlugin
@@ -20,36 +20,55 @@ public sealed class Plugin : BasePlugin
     internal float Seconds;
     internal readonly Gesture Gesture = new();
 
+    internal bool Ready { get; private set; }
+    private string gameVersion = "unknown";
+
     public override void Load()
     {
-        if (UnityEngine.Application.version != "1.1.1")
-        {
-            Log.LogError("This build supports Moon Sweepers 1.1.1. Cargo box selling is disabled.");
-            return;
-        }
-        if (File.Exists(Path.Combine(Paths.GameRootPath, "scripts", "CargoBoxSell.asi")))
-        {
-            Log.LogError("Remove scripts/CargoBoxSell.asi and restart to avoid duplicate sales.");
-            return;
-        }
         Instance = this;
-        Configure();
         try
         {
+            gameVersion = UnityEngine.Application.version;
+            if (File.Exists(Path.Combine(Paths.GameRootPath, "scripts", "CargoBoxSell.asi")))
+            {
+                Log.LogError("Remove scripts/CargoBoxSell.asi and restart to avoid duplicate sales.");
+                return;
+            }
+
+            Compatibility.CheckReferences();
+            Configure();
             harmony.PatchAll(typeof(Plugin).Assembly);
-            Log.LogInfo("Cargo box controls ready.");
+            Ready = true;
+            Log.LogInfo($"Cargo box controls ready. Moon Sweepers {gameVersion}.");
         }
-        catch
+        catch (Exception error)
         {
-            harmony.UnpatchSelf();
-            throw;
+            Disable("startup", error);
+            RemovePatches();
         }
+    }
+
+    // Leave installed hooks inert if the game changes under us. Unpatching
+    // from inside an active IL2CPP callback can invalidate its return path.
+    internal void Disable(string operation, Exception error)
+    {
+        Ready = false;
+        Gesture.Cancel();
+        Log.LogError($"Selling disabled for this session during {operation} on Moon Sweepers {gameVersion}. " +
+                     $"Check for mod and dependency updates. {error}");
+    }
+
+    private void RemovePatches()
+    {
+        try { harmony.UnpatchSelf(); }
+        catch (Exception error) { Log.LogWarning($"Could not detach inactive hooks. {error}"); }
     }
 
     public override bool Unload()
     {
-        harmony.UnpatchSelf();
+        Ready = false;
         Gesture.Cancel();
+        RemovePatches();
         return true;
     }
 
@@ -101,7 +120,8 @@ public sealed class Plugin : BasePlugin
     internal void Sell(MoonStorageInteraction self, MoonWorld world, int id)
     {
         string message = Sale.Execute(self, world, id);
-        MoonHudNotice.For(self)?.Show(message, 2.4f);
         Log.LogInfo(message);
+        try { MoonHudNotice.For(self)?.Show(message, 2.4f); }
+        catch (Exception error) { Log.LogWarning($"Could not display cargo notice. {error}"); }
     }
 }

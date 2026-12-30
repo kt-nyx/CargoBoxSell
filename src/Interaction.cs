@@ -22,7 +22,7 @@ internal static class Interaction
     {
         private static void Prefix(MoonStorageInteraction __instance)
         {
-            storage = __instance;
+            storage = Mod.Ready ? __instance : null;
             awaitingPress = false;
         }
 
@@ -37,8 +37,29 @@ internal static class Interaction
         new[] { typeof(string), typeof(string), typeof(bool), typeof(float), typeof(bool) })]
     private static class BoxPrompt
     {
-        private static void Prefix(MoonActionPromptCard __instance, string key, ref string title,
-                                   bool ready, ref float progress)
+        // Bind by position so game parameter renames don't invalidate the hook.
+        private static void Prefix(MoonActionPromptCard __instance, string __0, ref string __1,
+                                   bool __2, ref float __3)
+        {
+            if (storage is null || !Mod.Ready) return;
+            awaitingPress = false;
+            string title = __1;
+            float progress = __3;
+            try
+            {
+                UpdatePrompt(__instance, __0, ref title, __2, ref progress);
+                __1 = title;
+                __3 = progress;
+            }
+            catch (Exception error)
+            {
+                awaitingPress = false;
+                Mod.Disable("cargo prompt", error);
+            }
+        }
+
+        private static void UpdatePrompt(MoonActionPromptCard __instance, string key, ref string title,
+                                         bool ready, ref float progress)
         {
             var self = storage;
             if (self is null || !ready || self.AimedBox == 0 || self.prompt?.Pointer != __instance.Pointer
@@ -68,18 +89,20 @@ internal static class Interaction
         private static void Postfix(Binding __instance, ref bool __result)
         {
             var self = storage;
-            if (!awaitingPress || self is null || __instance.Pointer != MoonInput.Interact.Pointer) return;
-            awaitingPress = false;
-            bool vanilla = __result;
-            __result = false;
+            if (!awaitingPress || self is null || !Mod.Ready) return;
             try
             {
+                if (__instance.Pointer != MoonInput.Interact.Pointer) return;
+                awaitingPress = false;
+                bool vanilla = __result;
+                // Once processing starts, never fall through to Take on an ambiguous sale.
+                __result = false;
                 __result = HandleInput(self, __instance, vanilla);
             }
             catch (Exception error)
             {
-                Mod.Gesture.Cancel();
-                Mod.Log.LogError(error);
+                awaitingPress = false;
+                Mod.Disable("cargo input or sale", error);
             }
         }
     }

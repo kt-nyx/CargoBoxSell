@@ -11,3 +11,4 @@ obj/
 *.obj
 *.pdb
 *.zip
+__pycache__/

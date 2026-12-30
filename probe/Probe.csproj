@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(GameDir)\BepInEx\core\*.dll" Exclude="$(GameDir)\BepInEx\core\dobby.dll" Private="false"/>
+  </ItemGroup>
+  <ItemGroup Condition="'$(Smoke)' == 'true'">
+    <Reference Include="$(GameDir)\BepInEx\interop\*.dll" Private="false"/>
+  </ItemGroup>
+  <ItemGroup Condition="'$(Smoke)' != 'true'">
+    <Compile Remove="Smoke.cs"/>
+  </ItemGroup>
+  <PropertyGroup Condition="'$(Smoke)' == 'true'">
+    <DefineConstants>$(DefineConstants);SMOKE</DefineConstants>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,82 @@
+name: Nexus
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: Publish the tested GitHub release to Nexus
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: nexus-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.repository == 'kt-nyx/CargoBoxSell' &&
+      ((github.event_name == 'release' && !github.event.release.prerelease) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet run --project tests -c Release
+      - run: python3 -m unittest discover -s scripts
+      - name: Identify release
+        run: |
+          version=$(jq -er '.version' release.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Verify published tag, package checksum and contents
+        if: github.event_name == 'release' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          tag="v$RELEASE_VERSION"
+          [[ -z "$TAG" || "$TAG" == "$tag" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" == "$(git rev-parse HEAD)" ]]
+          gh release view "$tag" --json isDraft,isPrerelease | jq -e '(.isDraft or .isPrerelease) | not'
+          gh release download "$tag" -p "CargoBoxSell-$RELEASE_VERSION.zip" -D dist
+          python3 scripts/release.py
+      - name: Check current Nexus file, description and changelog
+        id: meta
+        env:
+          NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+        run: python3 scripts/nexus_release_metadata.py prepare --snapshot "$RUNNER_TEMP/nexus.json"
+      - name: Publish to Nexus
+        if: github.event_name == 'release' || inputs.publish
+        id: upload
+        uses: Nexus-Mods/upload-action@8ad36f03907055b0ad3ce85598a1ee490b1e96e4
+        with:
+          api_key: ${{ secrets.NEXUSMODS_API_KEY }}
+          file_id: ${{ steps.meta.outputs.file_id }}
+          mod_id: ${{ steps.meta.outputs.mod_id }}
+          changelog: ${{ steps.meta.outputs.changelog }}
+          filename: dist/CargoBoxSell-${{ env.RELEASE_VERSION }}.zip
+          description: ${{ steps.meta.outputs.description }}
+          version: ${{ env.RELEASE_VERSION }}
+          display_name: Cargo Box Sell
+          category: main
+          archive_existing_version: false
+          primary_mod_manager_download: true
+          allow_mod_manager_download: true
+          show_requirements_pop_up: true
+          update_mod_version: true
+      - name: Verify new primary file, previous version and release notes
+        if: github.event_name == 'release' || inputs.publish
+        env:
+          NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+          NEXUS_VERSION_ID: ${{ steps.upload.outputs.version_id }}
+        run: python3 scripts/nexus_release_metadata.py verify --snapshot "$RUNNER_TEMP/nexus.json"

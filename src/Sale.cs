@@ -49,9 +49,14 @@ internal static class Sale
             return result == Result.Full ? "Station full. Cargo box unchanged."
                                          : "Station refused cargo. Cargo box unchanged.";
 
-        world.ApplyCrewBox(box);
-        MoonCrewSession.BoxChanged(world, box);
-        world.RequestSave();
+        // The station has already been credited. Even if client notification
+        // fails, request a save and let the outer guard prevent another sale.
+        try
+        {
+            world.ApplyCrewBox(box);
+            MoonCrewSession.BoxChanged(world, box);
+        }
+        finally { world.RequestSave(); }
         self.prompt?.Hide();
         return $"Cargo box sold (${MoonPlayerHud.FormatWalletBalance(value)})";
     }

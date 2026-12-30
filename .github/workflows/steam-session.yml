@@ -1,0 +1,45 @@
+name: Steam session
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 10 * * *'
+
+permissions:
+  contents: read
+concurrency:
+  group: steam-compatibility
+  cancel-in-progress: false
+
+jobs:
+  session:
+    if: github.repository == 'kt-nyx/CargoBoxSell' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: steam-build
+    timeout-minutes: 8
+    steps:
+      - name: Check Steam session lifetime
+        id: expiry
+        env:
+          STEAM_REFRESH_TOKEN: ${{ secrets.STEAM_REFRESH_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import base64, datetime as dt, json, os
+          try:
+              payload = os.environ["STEAM_REFRESH_TOKEN"].split(".")[1]
+              claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+              expiry = dt.datetime.fromtimestamp(claims["exp"], dt.timezone.utc)
+              issued = dt.datetime.fromtimestamp(claims["iat"], dt.timezone.utc)
+          except Exception:
+              raise SystemExit("Missing or unreadable Steam session. See BUILD.md.") from None
+          remaining = expiry - dt.datetime.now(dt.timezone.utc)
+          summary = f"Steam login issued {issued:%Y-%m-%d %H:%M UTC}, expires {expiry:%Y-%m-%d %H:%M UTC} ({(expiry-issued).total_seconds()/86400:.1f} days)."
+          print(summary)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print(summary, file=out)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"due={str(remaining <= dt.timedelta(days=30)).lower()}", file=out)
+          if remaining <= dt.timedelta(0):
+              raise SystemExit("Steam session expired. Run the SteamLogin tool in BUILD.md.")
+          if remaining <= dt.timedelta(days=7):
+              print("::warning::Steam login expires in less than a week.")
+          PY

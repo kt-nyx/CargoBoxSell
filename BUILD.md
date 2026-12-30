@@ -37,7 +37,7 @@ Compatible changes are handled by rebuilding against the new game types. If the 
 - Restrict the GitHub environment `steam-build` to the `main` branch. Use a dedicated Steam account that owns Moon Sweepers when possible. A Steam session can access other games owned by the account.
 - For initial setup or an expired session, run `dotnet run --project tools/SteamLogin -c Release` on Windows with the .NET 10 SDK and GitHub CLI signed in. Approve the QR code with Steam Guard. The helper sends the new account name and session directly to the environment secrets `STEAM_ACCOUNT` and `STEAM_REFRESH_TOKEN` in kt-nyx/CargoBoxSell. It never needs the Steam password. Revoke the session through Steam if access is no longer needed.
 - The repository secret `NEXUSMODS_API_KEY` needs download access to the two Nexus dependencies and permission to update Moon Sweepers mod 225. If a dependency changes, review the new release and update its file ID and checksum in `scripts/dependencies.ps1`.
-- GitHub can [disable scheduled workflows after 60 days of inactivity](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) on a public repository. Re-enable the workflow from Actions if necessary.
+- GitHub can [disable scheduled workflows after 60 days of inactivity](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). The [daily activity check](https://github.com/kt-nyx/CargoBoxSell/actions/workflows/keepalive.yml) makes an empty commit when the latest commit on `main` is at least 50 days old. Any new commit restarts the count. The check runs independently of Steam and leaves all files and releases unchanged.
 
 ## Testing and recovery
 
